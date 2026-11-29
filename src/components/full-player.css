@@ -1,7 +1,9 @@
 .full-player:modal {
-  --fp-shade-rgb: 15, 14, 13;
-  --fp-panel-tint: rgba(var(--fp-artwork-rgb, var(--tint-rgb)), .12);
-  --fp-panel: linear-gradient(var(--fp-panel-tint), var(--fp-panel-tint)), var(--panel);
+  --fp-shade-rgb: 12, 13, 18;
+  --fp-panel-tint: rgba(var(--fp-artwork-rgb, 45, 45, 54), .12);
+  --fp-panel: linear-gradient(var(--fp-panel-tint), var(--fp-panel-tint)), #121218;
+  --muted: #c9c8ce;
+  --text: #f7f6f9;
   background: rgb(var(--fp-shade-rgb));
   overflow: hidden;
 }
@@ -13,7 +15,7 @@
 }
 
 .full-player:modal::backdrop {
-  background: var(--bg);
+  background: #0c0d12;
 }
 
 .full-player .fp-artwork {
@@ -22,7 +24,7 @@
   z-index: -2;
   overflow: hidden;
   pointer-events: none;
-  background: radial-gradient(ellipse at 21% 37%, rgba(var(--fp-artwork-rgb, var(--tint-rgb)), .24), transparent 76%);
+  background: radial-gradient(ellipse at 21% 37%, rgba(var(--fp-artwork-rgb, 51, 51, 65), .38), transparent 76%);
 }
 
 .full-player .fp-artwork > img {
@@ -317,7 +319,6 @@
   letter-spacing: -.045em;
   overflow-wrap: anywhere;
   text-align: left;
-  transition: color 150ms ease-out, background-color 150ms ease-out;
 }
 
 .full-player .fp-karaoke-line[data-past] {
@@ -623,7 +624,6 @@
   scrollbar-width: none;
   -ms-overflow-style: none;
   overscroll-behavior: contain;
-  mask-image: linear-gradient(180deg, transparent 0, #000 13%, #000 82%, transparent 100%);
 }
 
 .full-player .fp-karaoke-scroll::-webkit-scrollbar {
@@ -631,37 +631,45 @@
   height: 0;
 }
 
-/* Evenly spaced rows: no transform, one gap for every pair, so the text reads
-   as one column instead of blocks drifting apart. */
+/* Centred rows with a wide, even gap: the way Yandex Music reads a song, one
+   line in the spotlight and air around it. Nothing about a row changes with
+   its state but the colour, so a line turning current never moves the others. */
 .full-player .fp-karaoke-lines {
   align-content: start;
-  gap: clamp(4px, 0.7dvh, 10px);
+  gap: clamp(24px, 3.4dvh, 34px);
   padding: 42cqh clamp(16px, 2.8vw, 36px) 48cqh;
 }
 
-/* The line that plays is pure white and a touch larger; the rest is grey and
-   smaller, so the eye follows the song the way it does in Yandex Music. */
 .full-player .fp-karaoke-lines li {
-  color: rgba(255, 255, 255, 0.56);
-  transform: scale(0.95);
-  transform-origin: left center;
-  transition:
-    color 520ms cubic-bezier(0.33, 0.8, 0.3, 1),
-    transform 620ms cubic-bezier(0.33, 0.8, 0.3, 1);
+  color: rgba(255, 255, 255, 0.09);
+  text-align: center;
 }
 
+/* The line that plays is pure white at full opacity; the rest fall away in
+   steps, so the column dims evenly towards its edges. */
 .full-player .fp-karaoke-lines li[data-state="active"] {
   color: #ffffff;
-  transform: scale(1.06);
+  opacity: 1;
+}
+
+.full-player .fp-karaoke-lines li[data-distance="1"] {
+  color: rgba(255, 255, 255, 0.36);
 }
 
 .full-player .fp-karaoke-lines li[data-distance="2"] {
-  color: rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.24);
 }
 
-.full-player .fp-karaoke-lines li[data-distance="3"],
+.full-player .fp-karaoke-lines li[data-distance="3"] {
+  color: rgba(255, 255, 255, 0.16);
+}
+
 .full-player .fp-karaoke-lines li[data-distance="4"] {
-  color: rgba(255, 255, 255, 0.26);
+  color: rgba(255, 255, 255, 0.12);
+}
+
+.full-player .fp-karaoke-lines li[data-distance="5"] {
+  color: rgba(255, 255, 255, 0.09);
 }
 
 .full-player .fp-karaoke-line {
@@ -674,7 +682,8 @@
   font-weight: 760;
   line-height: 1.14;
   letter-spacing: -0.035em;
-  transition: color 260ms ease;
+  text-align: center;
+  transform: none;
 }
 
 .full-player .fp-karaoke-line:hover,
@@ -983,7 +992,6 @@
   scrollbar-width: none;
   -ms-overflow-style: none;
   overscroll-behavior: contain;
-  mask-image: linear-gradient(180deg, transparent 0, #000 13%, #000 82%, transparent 100%);
 }
 
 .full-player .fp-karaoke-scroll::-webkit-scrollbar {
@@ -1001,7 +1009,6 @@
   font-weight: 760;
   line-height: 1.14;
   letter-spacing: -0.035em;
-  transition: color 260ms ease;
 }
 
 .full-player .fp-karaoke-line:hover,
@@ -1014,33 +1021,6 @@
   color: #fff;
 }
 
-/* The fill is a gradient clipped to the glyphs, so the highlight glides
-   through a word instead of stepping at each frame. */
-/* The whole line that is playing is bright white; the part the voice has
-   already reached carries the accent, so the karaoke sweep stays visible
-   without dimming the line. */
-.full-player .fp-karaoke-word {
-  --karaoke: 0%;
-  --karaoke-sung: rgb(var(--tint-rgb));
-  --karaoke-unsung: #fff;
-  display: inline;
-}
-
-.full-player .fp-karaoke-word[data-active] {
-  background-image: linear-gradient(90deg, var(--karaoke-sung) var(--karaoke), #fff var(--karaoke));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-.full-player .fp-karaoke-lines li[data-state="active"]
-  .fp-karaoke-line:not(:has(.fp-karaoke-word))
-  .fp-karaoke-text {
-  background-image: linear-gradient(90deg, var(--karaoke-sung) var(--karaoke), #fff var(--karaoke));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
 
 .full-player .fp-karaoke-foot {
   min-height: 26px;
@@ -1074,6 +1054,7 @@
 
 .full-player .fp-karaoke-plain-lines li {
   color: rgba(255, 255, 255, 0.56);
+  text-align: center;
   font-size: clamp(17px, 2.3vw, 25px);
   font-weight: 640;
   line-height: 1.32;

@@ -5,7 +5,7 @@ import type { Lyrics, MediaItem } from "../types";
 import { activeLineIndex, clockToSeconds } from "../ui/lyrics";
 import { smallThumb } from "../ui/format";
 
-const SCROLL_MS = 780;
+const SCROLL_MS = 600;
 
 export function KaraokeLyrics({
   current,
@@ -112,7 +112,7 @@ function TimedLyrics({
   const lineRefs = useRef(new Map<number, HTMLLIElement>());
   const clock = useRef({ value: progress, at: performance.now() });
   const scrollFrame = useRef(0);
-  const [anchorIndex, setAnchorIndex] = useState(() => activeLineIndex(lines, progress * 1000));
+  const [anchorIndex, setAnchorIndex] = useState(() => Math.max(0, activeLineIndex(lines, progress * 1000)));
   const [padding, setPadding] = useState(0);
   const [following, setFollowing] = useState(true);
   const followingRef = useRef(true);
@@ -165,7 +165,7 @@ function TimedLyrics({
     const tick = (now: number) => {
       const position = playing ? clock.current.value + (now - clock.current.at) / 1000 : clock.current.value;
       const positionMs = position * 1000;
-      const index = activeLineIndex(lines, positionMs);
+      const index = Math.max(0, activeLineIndex(lines, positionMs));
       if (!followingRef.current && performance.now() - manualAt.current > 6000) {
         setFollowing(true);
       }
@@ -190,17 +190,18 @@ function TimedLyrics({
     measure();
     const observer = new ResizeObserver(() => {
       measure();
-      if (followingRef.current) glideTo(activeLineIndex(lines, clock.current.value * 1000), false);
+      if (followingRef.current) glideTo(Math.max(0, activeLineIndex(lines, clock.current.value * 1000)), false);
     });
     observer.observe(viewport);
     return () => observer.disconnect();
   }, [glideTo, lines]);
 
+  // The pane opens with no padding and is padded half a viewport a moment
+  // later, which moves every row down; without re-running on the new padding
+  // the text sits below the fold and the pane looks empty until the next line.
   useLayoutEffect(() => {
-    if (following) glideTo(activeLineIndex(lines, clock.current.value * 1000), false);
-    // Position once on mount, before the first frame settles.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (followingRef.current) glideTo(Math.max(0, activeLineIndex(lines, clock.current.value * 1000)), false);
+  }, [padding, glideTo, lines]);
 
   // A stray wheel notch should not park the text off-centre for the rest of
   // the track: following picks itself up again after a short pause.
@@ -222,7 +223,7 @@ function TimedLyrics({
           aria-label={following ? "К текущей строке" : "К текущей строке и возобновить автопрокрутку"}
           onClick={() => {
             setFollowing(true);
-            glideTo(activeLineIndex(lines, clock.current.value * 1000), true);
+            glideTo(Math.max(0, activeLineIndex(lines, clock.current.value * 1000)), true);
           }}
           title="Вернуться к текущей строке"
         >
@@ -274,7 +275,7 @@ function TimedLyrics({
               key={`${line.startMs}-${index}`}
               data-line={index}
               data-state={index === activeIndex ? "active" : index < activeIndex ? "past" : "upcoming"}
-              data-distance={Math.min(4, Math.abs(index - activeIndex))}
+              data-distance={Math.min(6, Math.abs(index - activeIndex))}
               ref={(element) => {
                 if (element) lineRefs.current.set(index, element);
                 else lineRefs.current.delete(index);
