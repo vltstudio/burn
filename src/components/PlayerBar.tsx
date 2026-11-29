@@ -107,9 +107,10 @@ export function PlayerBar() {
           </button>
           <div className="pb-text">
             <div className="pb-title" title={current?.title}>{current?.title ?? ""}</div>
-            {player.openOfficialPlayer ? <button className="official-player-link" onClick={player.openOfficialPlayer}>
-              Открыть в YouTube Music
-            </button> : <div className="pb-sub" title={current?.artists.map((artist) => artist.name).join(", ") || current?.subtitle}>
+            {player.openInBrowser ? <div className="official-player-actions">
+              {player.openOfficialPlayer && <button className="official-player-link" onClick={player.openOfficialPlayer}>YouTube Music</button>}
+              <button className="official-player-link" onClick={player.openInBrowser}>В браузере</button>
+            </div> : <div className="pb-sub" title={current?.artists.map((artist) => artist.name).join(", ") || current?.subtitle}>
               <ArtistNames artists={current?.artists ?? []} fallback={current?.subtitle} />
             </div>}
           </div>

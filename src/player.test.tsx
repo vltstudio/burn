@@ -7,7 +7,9 @@ import { PlayerProvider, usePlayback, usePlayer } from "./player";
 import type { MediaItem } from "./types";
 
 const backend = vi.hoisted(() => ({
-  openYouTubePlayer: vi.fn<(videoId: string) => Promise<void>>(),
+  openYouTubePlayer: vi.fn<(videoId: string, position: number) => Promise<void>>(),
+  stopYouTubePlayer: vi.fn<() => Promise<void>>(),
+  openUrl: vi.fn<(url: string) => Promise<void>>(),
   streamUrl: vi.fn<(videoId: string, refresh?: boolean) => Promise<string>>(),
   recommendations: vi.fn<(videoId: string) => Promise<MediaItem[]>>(),
   watchTrack: vi.fn<(videoId: string) => Promise<MediaItem>>(),
@@ -18,11 +20,13 @@ vi.mock("./api", () => ({
   ApiFailure: class ApiFailure extends Error {
     readonly needsAuth: boolean;
     readonly needsPlayer: boolean;
+    readonly playbackConfirmation: boolean;
 
-    constructor(shape: { message: string; needsAuth: boolean; needsPlayer: boolean }) {
+    constructor(shape: { message: string; needsAuth: boolean; needsPlayer: boolean; playbackConfirmation?: boolean }) {
       super(shape.message);
       this.needsAuth = shape.needsAuth;
       this.needsPlayer = shape.needsPlayer;
+      this.playbackConfirmation = Boolean(shape.playbackConfirmation);
     }
   },
   localMediaUrl: (path: string) => `http://localmedia.localhost/${encodeURIComponent(path)}`,
@@ -185,6 +189,9 @@ beforeEach(async () => {
   playbackRenders = 0;
   onToast.mockReset();
   backend.streamUrl.mockReset().mockImplementation(async (videoId) => `https://fixture.invalid/${videoId}`);
+  backend.openYouTubePlayer.mockReset().mockResolvedValue(undefined);
+  backend.stopYouTubePlayer.mockReset().mockResolvedValue(undefined);
+  backend.openUrl.mockReset().mockResolvedValue(undefined);
   backend.recommendations.mockReset().mockResolvedValue([]);
   backend.watchTrack.mockReset().mockImplementation(async (videoId) => track(videoId));
   host = document.createElement("div");
@@ -263,14 +270,40 @@ describe("clip audio handoff", () => {
 describe("queue and stream regressions", () => {
   it("offers the requested track in the official player only after a playback refusal", async () => {
     backend.streamUrl.mockRejectedValueOnce(new ApiFailure({ message: "YouTube просит подтвердить вход", needsAuth: false, needsPlayer: true }));
-    backend.openYouTubePlayer.mockResolvedValue(undefined);
     await start();
     expect(player.openOfficialPlayer).toBeTypeOf("function");
     expect(backend.openYouTubePlayer).not.toHaveBeenCalled();
     await update(() => { void player.openOfficialPlayer?.(); });
-    expect(backend.openYouTubePlayer).toHaveBeenCalledExactlyOnceWith(seed.videoId);
+    expect(backend.openYouTubePlayer).toHaveBeenCalledExactlyOnceWith(seed.videoId, 0);
     await start([queued]);
     expect(player.openOfficialPlayer).toBeNull();
+  });
+
+  it("opens the requested track for a playback confirmation and moves it to the browser on request", async () => {
+    backend.streamUrl.mockRejectedValueOnce(new ApiFailure({
+      message: "Подтверждение YouTube", needsAuth: false, needsPlayer: true, playbackConfirmation: true,
+    }));
+    await start();
+    expect(backend.openYouTubePlayer).toHaveBeenCalledExactlyOnceWith(seed.videoId, 0);
+    expect(onToast).not.toHaveBeenCalled();
+    await update(() => { void player.openInBrowser?.(); });
+    expect(backend.stopYouTubePlayer).toHaveBeenCalledOnce();
+    expect(backend.openUrl).toHaveBeenCalledExactlyOnceWith(`https://music.youtube.com/watch?v=${seed.videoId}`);
+    await start([queued]);
+    expect(player.openInBrowser).toBeNull();
+    expect(player.playing).toBe(true);
+  });
+
+  it("ignores a playback confirmation that arrives after pausing the request", async () => {
+    const lookup = deferred<string>();
+    backend.streamUrl.mockReturnValueOnce(lookup.promise);
+    await start();
+    await update(player.toggle);
+    await update(() => lookup.reject(new ApiFailure({
+      message: "Подтверждение YouTube", needsAuth: false, needsPlayer: true, playbackConfirmation: true,
+    })));
+    expectStopped();
+    expect(backend.openYouTubePlayer).not.toHaveBeenCalled();
   });
 
   it("selects the original requested row after filtering unplayable items", async () => {

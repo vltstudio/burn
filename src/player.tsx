@@ -10,6 +10,7 @@ import {
 } from "react";
 import { api, ApiFailure, localMediaUrl } from "./api";
 import { downloadedPath } from "./downloads";
+import { isAndroid } from "./platform";
 import type { MediaItem } from "./types";
 
 const MEDIA_ERR_NETWORK = 2;
@@ -41,6 +42,7 @@ interface PlayerApi {
   playing: boolean;
   loading: boolean;
   openOfficialPlayer: (() => Promise<void>) | null;
+  openInBrowser: (() => Promise<void>) | null;
   progress: number;
   duration: number;
   clipPlayback: ClipPlayback | null;
@@ -107,11 +109,12 @@ export function PlayerProvider({ children, onToast }: Props) {
   const radioRef = useRef<RadioLookup | null>(null);
   const waitingForRadioRef = useRef<RadioLookup | null>(null);
   const clipLeaseRef = useRef<object | null>(null);
+  const officialWindow = useRef({ pending: Promise.resolve(), requested: false });
 
   const [queue, setQueue] = useState<MediaItem[]>([]);
   const [index, setIndex] = useState(-1);
   const [playing, setPlaying] = useState(false);
-  const [failedVideo, setFailedVideo] = useState<string | null>(null);
+  const [failedTrack, setFailedTrack] = useState<{ videoId: string; position: number; token: number } | null>(null);
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -129,6 +132,26 @@ export function PlayerProvider({ children, onToast }: Props) {
   const [expanded, setExpanded] = useState(false);
 
   const current = index >= 0 && index < queue.length ? queue[index] : null;
+
+  const stopOfficialPlayer = useCallback(() => {
+    const windowState = officialWindow.current;
+    if (windowState.requested) {
+      windowState.requested = false;
+      windowState.pending = windowState.pending.then(() => api.stopYouTubePlayer()).catch(() => {});
+    }
+    return windowState.pending;
+  }, []);
+
+  const showOfficialPlayer = useCallback((videoId: string, position: number, token: number) => {
+    const windowState = officialWindow.current;
+    windowState.requested = true;
+    windowState.pending = windowState.pending.then(async () => {
+      if (requestRef.current === token && windowState.requested) await api.openYouTubePlayer(videoId, position);
+    }).catch(() => {
+      if (requestRef.current === token) onToast("Не удалось открыть окно YouTube Music. Попробуйте открыть трек в браузере.", "error");
+    });
+    return windowState.pending;
+  }, [onToast]);
 
   const cancelRadio = useCallback(() => {
     radioRef.current?.cancel();
@@ -168,6 +191,7 @@ export function PlayerProvider({ children, onToast }: Props) {
 
   useEffect(() => () => {
     ++requestRef.current;
+    void stopOfficialPlayer();
     radioRef.current?.cancel();
     radioRef.current = null;
     waitingForRadioRef.current = null;
@@ -175,7 +199,7 @@ export function PlayerProvider({ children, onToast }: Props) {
     playRequestedRef.current = false;
     disposeAudioRef.current?.();
     audioRef.current = null;
-  }, []);
+  }, [stopOfficialPlayer]);
 
   useEffect(() => {
     volumeRef.current = volume;
@@ -192,7 +216,8 @@ export function PlayerProvider({ children, onToast }: Props) {
     async function loadTrack(item: MediaItem, { position = 0, refresh = false } = {}) {
       if (!item.videoId && !item.localPath) return;
       const token = ++requestRef.current;
-      setFailedVideo(null);
+      const officialStopped = stopOfficialPlayer();
+      setFailedTrack(null);
       clipLeaseRef.current = null;
       setClipPlayback(null);
       cancelRadio();
@@ -207,7 +232,7 @@ export function PlayerProvider({ children, onToast }: Props) {
       const isCurrent = () => requestRef.current === token && audioRef.current === audio;
       const retryStream = (error?: unknown) => {
         if (refresh || item.localPath || !item.videoId || !canRefreshStream(audio, error)) return false;
-        void loadTrack(item, { position: audio.currentTime, refresh: true });
+        void loadTrack(item, { position: Math.max(position, audio.currentTime || 0), refresh: true });
         return true;
       };
       const failPlayback = (error?: unknown) => {
@@ -219,8 +244,13 @@ export function PlayerProvider({ children, onToast }: Props) {
         audioRef.current = null;
         setPlaying(false);
         setLoading(false);
-        if (!item.localPath && item.videoId && error instanceof ApiFailure && error.needsPlayer) {
-          setFailedVideo(item.videoId);
+        if (!item.localPath && item.videoId && (error instanceof ApiFailure ? error.needsPlayer : canRefreshStream(audio, error))) {
+          const startAt = Math.min(0xffffffff, Math.floor(Math.max(position, audio.currentTime || 0)));
+          setFailedTrack({ videoId: item.videoId, position: startAt, token });
+          if (!isAndroid && error instanceof ApiFailure && error.playbackConfirmation) {
+            void showOfficialPlayer(item.videoId, startAt, token);
+            return;
+          }
         }
         onToast(message, "error");
       };
@@ -282,6 +312,7 @@ export function PlayerProvider({ children, onToast }: Props) {
         const url = offlinePath
           ? localMediaUrl(offlinePath)
           : await (refresh ? api.streamUrl(item.videoId!, true) : api.streamUrl(item.videoId!));
+        await officialStopped;
         if (!isCurrent()) return;
         audio.src = url;
         audio.currentTime = position;
@@ -322,7 +353,7 @@ export function PlayerProvider({ children, onToast }: Props) {
         if (requestRef.current === token && !waitingForRadioRef.current) setLoading(false);
       }
     },
-    [cancelRadio, onToast],
+    [cancelRadio, onToast, showOfficialPlayer, stopOfficialPlayer],
   );
 
   const resetShuffle = useCallback((selected: number, length: number) => {
@@ -683,12 +714,24 @@ export function PlayerProvider({ children, onToast }: Props) {
   );
 
   const openOfficialPlayer = useMemo(() => {
-    if (!failedVideo || failedVideo !== current?.videoId) return null;
+    if (isAndroid || !failedTrack || failedTrack.videoId !== current?.videoId) return null;
+    const { videoId, position, token } = failedTrack;
+    return () => showOfficialPlayer(videoId, position, token);
+  }, [failedTrack, current?.videoId, showOfficialPlayer]);
+
+  const openInBrowser = useMemo(() => {
+    if (!failedTrack || failedTrack.videoId !== current?.videoId) return null;
+    const { videoId, position, token } = failedTrack;
     return async () => {
-      try { await api.openYouTubePlayer(failedVideo); }
-      catch (error) { onToast(error instanceof Error ? error.message : String(error), "error"); }
+      await stopOfficialPlayer();
+      if (token !== requestRef.current) return;
+      const url = new URL("https://music.youtube.com/watch");
+      url.searchParams.set("v", videoId);
+      if (position) url.searchParams.set("t", `${position}s`);
+      try { await api.openUrl(url.href); }
+      catch { onToast("Не удалось открыть YouTube Music в браузере.", "error"); }
     };
-  }, [failedVideo, current?.videoId, onToast]);
+  }, [failedTrack, current?.videoId, onToast, stopOfficialPlayer]);
 
   const playback = useMemo<PlaybackApi>(
     () => ({
@@ -699,6 +742,7 @@ export function PlayerProvider({ children, onToast }: Props) {
       playing,
       loading,
       openOfficialPlayer,
+      openInBrowser,
       shuffle,
       repeat,
       playItems,
@@ -725,6 +769,7 @@ export function PlayerProvider({ children, onToast }: Props) {
       playing,
       loading,
       openOfficialPlayer,
+      openInBrowser,
       shuffle,
       repeat,
       playItems,

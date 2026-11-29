@@ -22,6 +22,7 @@ pub enum ResolveError {
     Network,
     Unavailable,
     SignInRequired,
+    PlaybackConfirmation,
     Playability(String),
     NoAudio,
 }
@@ -32,7 +33,8 @@ impl fmt::Display for ResolveError {
             Self::InvalidId => "Некорректный идентификатор трека YouTube.",
             Self::Network => "Не удалось получить ответ от YouTube. Проверьте подключение.",
             Self::Unavailable => "YouTube не разрешил воспроизвести этот трек.",
-            Self::SignInRequired => "YouTube просит подтвердить вход. Откройте трек в плеере YouTube Music.",
+            Self::SignInRequired => "Этот трек требует входа в YouTube Music.",
+            Self::PlaybackConfirmation => "YouTube запросил проверку воспроизведения. Продолжите в плеере YouTube Music.",
             Self::Playability(reason) => return write!(f, "YouTube: {reason}"),
             Self::NoAudio => "YouTube не предоставил совместимый аудиопоток для этого трека.",
         })
@@ -251,8 +253,14 @@ fn select_audio(
     if response.playability_status.status != "OK" {
         let reason = response.playability_status.reason.unwrap_or_default();
         let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
-        if response.playability_status.status == "LOGIN_REQUIRED" && (reason.is_empty() || reason.to_lowercase().contains("sign in")) {
-            return Err(ResolveError::SignInRequired);
+        if response.playability_status.status == "LOGIN_REQUIRED" {
+            let normalized = reason.to_ascii_lowercase();
+            if normalized.contains("not a bot") {
+                return Err(ResolveError::PlaybackConfirmation);
+            }
+            if normalized.is_empty() || normalized.contains("sign in") {
+                return Err(ResolveError::SignInRequired);
+            }
         }
         return Err(if reason.is_empty() { ResolveError::Unavailable } else {
             ResolveError::Playability(reason.chars().take(240).collect())
@@ -374,6 +382,19 @@ mod tests {
         }})).unwrap();
         let error = select_audio(response, UNIX_EPOCH).unwrap_err();
         assert!(error.to_string().contains("unavailable in your country"));
+    }
+
+    #[test]
+    fn separates_bot_confirmation_from_track_sign_in() {
+        for (reason, expected) in [
+            ("Sign in to confirm you're not a bot", ResolveError::PlaybackConfirmation),
+            ("Sign in to confirm your age", ResolveError::SignInRequired),
+        ] {
+            let response = serde_json::from_value(json!({
+                "playabilityStatus": {"status": "LOGIN_REQUIRED", "reason": reason}
+            })).unwrap();
+            assert_eq!(select_audio(response, UNIX_EPOCH), Err(expected));
+        }
     }
 
     #[tokio::test]

@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MediaItem } from "../types";
 import { TrackCover } from "../ui/cover";
-import { dominantArtworkColor, useFullPlayerArtwork } from "./useFullPlayerArtwork";
+import { dominantArtworkColor, usePlayerArtwork } from "./usePlayerArtwork";
 
 function track(thumbs: string[]): MediaItem {
   return {
@@ -12,12 +12,12 @@ function track(thumbs: string[]): MediaItem {
   };
 }
 
-function Fixture({ item }: { item: MediaItem }) {
-  const artwork = useFullPlayerArtwork(item);
+function Fixture({ item, large }: { item: MediaItem | null; large: boolean }) {
+  const artwork = usePlayerArtwork(item, large);
   return (
     <dialog style={artwork.style}>
       <div onLoadCapture={artwork.onLoad}>
-        <TrackCover item={item} large eager />
+        {item && <TrackCover item={item} large={large} eager />}
       </div>
     </dialog>
   );
@@ -43,13 +43,14 @@ describe("dominantArtworkColor", () => {
   });
 });
 
-describe("useFullPlayerArtwork", () => {
+describe("usePlayerArtwork", () => {
   let container: HTMLDivElement;
   let root: Root;
   const drawImage = vi.fn();
   const getImageData = vi.fn();
 
-  const render = (thumbs: string[]) => act(async () => root.render(<Fixture item={track(thumbs)} />));
+  const render = (thumbs: string[] | null, large = true) =>
+    act(async () => root.render(<Fixture item={thumbs && track(thumbs)} large={large} />));
   const style = () => container.querySelector("dialog")!.style;
   const load = async () => {
     const img = container.querySelector("img")!;
@@ -76,18 +77,18 @@ describe("useFullPlayerArtwork", () => {
   it("uses the displayed artwork's color and clears it as soon as the cover changes", async () => {
     await render(["/blue.png"]);
     await load();
-    expect(style().getPropertyValue("--fp-artwork-rgb")).toBe("10, 25, 180");
+    expect(style().getPropertyValue("--artwork-rgb")).toBe("10, 25, 180");
     expect(style().getPropertyValue("--accent")).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
-    expect(style().getPropertyValue("--fp-artwork-opacity")).toBe("0.6");
+    expect(style().getPropertyValue("--artwork-opacity")).toBe("0.6");
 
     await render(["/red.png"]);
-    expect(style().getPropertyValue("--fp-artwork-rgb")).toBe("");
+    expect(style().getPropertyValue("--artwork-rgb")).toBe("");
     getImageData.mockReturnValue(imageData([240, 40, 35, 255]));
     await load();
-    expect(style().getPropertyValue("--fp-artwork-rgb")).toBe("240, 40, 35");
+    expect(style().getPropertyValue("--artwork-rgb")).toBe("240, 40, 35");
 
     await render([]);
-    expect(style().getPropertyValue("--fp-artwork-opacity")).toBe("");
+    expect(style().getPropertyValue("--artwork-opacity")).toBe("");
     expect(style().getPropertyValue("--accent")).toBe("");
   });
 
@@ -95,15 +96,17 @@ describe("useFullPlayerArtwork", () => {
     const anonymous = document.createElement("img");
     vi.stubGlobal("Image", function () { return anonymous; });
     getImageData.mockImplementationOnce(() => { throw new DOMException("Tainted", "SecurityError"); });
-    await render(["https://example.test/cover.png"]);
+    await render(["https://example.test/cover.png"], false);
     await load();
-    expect(style().getPropertyValue("--fp-artwork-opacity")).toBe("0.6");
-    expect(style().getPropertyValue("--fp-artwork-rgb")).toBe("");
+    expect(style().getPropertyValue("--artwork-opacity")).toBe("0.6");
+    expect(style().getPropertyValue("--artwork-rgb")).toBe("");
+    expect(style().getPropertyValue("--artwork-image")).toBe('url("https://example.test/cover.png")');
     expect(anonymous.crossOrigin).toBe("anonymous");
 
-    await render([]);
+    await render(null, false);
     await act(async () => anonymous.dispatchEvent(new Event("load")));
-    expect(style().getPropertyValue("--fp-artwork-opacity")).toBe("");
-    expect(style().getPropertyValue("--fp-artwork-rgb")).toBe("");
+    expect(style().getPropertyValue("--artwork-opacity")).toBe("");
+    expect(style().getPropertyValue("--artwork-rgb")).toBe("");
+    expect(style().getPropertyValue("--artwork-image")).toBe("");
   });
 });

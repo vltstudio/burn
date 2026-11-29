@@ -31,11 +31,13 @@ import type {
 export class ApiFailure extends Error {
   readonly needsAuth: boolean;
   readonly needsPlayer: boolean;
+  readonly playbackConfirmation: boolean;
 
   constructor(shape: ApiErrorShape) {
     super(shape.message);
     this.needsAuth = shape.needsAuth;
     this.needsPlayer = shape.needsPlayer;
+    this.playbackConfirmation = Boolean(shape.playbackConfirmation);
   }
 }
 
@@ -46,6 +48,7 @@ function normalize(error: unknown): ApiFailure {
       message: String(shape.message ?? "Unknown error"),
       needsAuth: Boolean(shape.needsAuth),
       needsPlayer: Boolean(shape.needsPlayer),
+      playbackConfirmation: Boolean(shape.playbackConfirmation),
     });
   }
   return new ApiFailure({ message: String(error), needsAuth: false, needsPlayer: false });
@@ -145,7 +148,8 @@ export const api = {
   streamUrl: (videoId: string, refresh = false) => call<string>("stream_url", { videoId, refresh }),
   downloads: () => call<DownloadsSnapshot>("downloads_state"),
   openUrl: (url: string) => openUrl(url),
-  openYouTubePlayer: (videoId: string) => call<void>("open_youtube_player", { videoId }),
+  openYouTubePlayer: (videoId: string, position: number) => call<void>("open_youtube_player", { videoId, position }),
+  stopYouTubePlayer: () => call<void>("stop_youtube_player"),
 };
 
 function localMediaBase(): string {

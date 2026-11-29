@@ -15,7 +15,7 @@ import { Slider } from "../ui/slider";
 import { KaraokeLyrics } from "./KaraokeLyrics";
 import { ClipMode } from "./ClipMode";
 import { WindowControls } from "./WindowControls";
-import { useFullPlayerArtwork } from "./useFullPlayerArtwork";
+import { usePlayerArtwork } from "./usePlayerArtwork";
 import "./full-player.css";
 
 type Pane = "meta" | "queue" | "lyrics";
@@ -31,7 +31,7 @@ type FullscreenSession = {
 export function FullPlayer({ current, onClose }: { current: MediaItem; onClose: () => void }) {
   const player = usePlayer();
   const { playing, loading, progress, duration, shuffle, repeat, muted, volume, queue, index } = player;
-  const artwork = useFullPlayerArtwork(current);
+  const artwork = usePlayerArtwork(current, true);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const fullscreenSession = useRef<FullscreenSession>(null);
   const [pane, setPane] = useState<Pane>("meta");
@@ -199,6 +199,7 @@ export function FullPlayer({ current, onClose }: { current: MediaItem; onClose: 
                 <ArtistNames artists={current.artists} fallback={current.subtitle} onNavigate={close} />
               </p>
               {player.openOfficialPlayer && <button className="ghost-button" onClick={player.openOfficialPlayer}>Открыть в YouTube Music</button>}
+              {player.openInBrowser && <button className="ghost-button" onClick={player.openInBrowser}>Открыть в браузере</button>}
             </div>
           </div>
           {pane === "queue" ? <QueuePane queue={queue} index={index} onJump={player.jumpTo} /> : null}

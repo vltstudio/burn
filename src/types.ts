@@ -154,6 +154,7 @@ export interface ApiErrorShape {
   message: string;
   needsAuth: boolean;
   needsPlayer: boolean;
+  playbackConfirmation?: boolean;
 }
 
 export type SearchFilter = "all" | "songs" | "albums" | "artists" | "playlists" | "videos";

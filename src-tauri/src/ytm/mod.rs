@@ -361,7 +361,7 @@ mod probe {
                                 assert_eq!(sample.bytes().await.unwrap().len(), 512);
                                 println!("{} — {} — {}: audio available", artist.title, ep.title, track.title);
                             }
-                            Err(audio_resolver::ResolveError::SignInRequired) => {
+                            Err(audio_resolver::ResolveError::SignInRequired | audio_resolver::ResolveError::PlaybackConfirmation) => {
                                 println!("{} — {} — {}: official player sign-in required", artist.title, ep.title, track.title);
                             }
                             Err(error) => panic!("{} — {}: {error}", ep.title, track.title),

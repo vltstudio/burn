@@ -1054,21 +1054,36 @@ async fn stream_url(
 // ---------------------------------------------------------------------- setup
 
 #[tauri::command]
-async fn open_youtube_player(app: tauri::AppHandle, video_id: String) -> Result<()> {
+async fn open_youtube_player(app: tauri::AppHandle, video_id: String, position: Option<u32>) -> Result<()> {
     if !ytm::parse::valid_video_id(&video_id) {
         return Err(Error::api("Некорректная ссылка на трек"));
     }
-    let url = tauri::Url::parse(&format!("https://music.youtube.com/watch?v={video_id}"))
+    let mut url = tauri::Url::parse(&format!("https://music.youtube.com/watch?v={video_id}"))
         .map_err(|_| Error::api("Не удалось открыть ссылку на трек"))?;
+    if let Some(seconds) = position.filter(|&seconds| seconds > 0) {
+        url.query_pairs_mut().append_pair("t", &format!("{seconds}s"));
+    }
     // A normal first-party page handles sign-in and playback with its own controls.
     if let Some(window) = app.get_webview_window("youtube-player") {
-        window.navigate(url).map_err(|_| Error::io("Не удалось открыть трек в YouTube Music"))?;
+        if window.url().ok().as_ref() != Some(&url) {
+            window.navigate(url).map_err(|_| Error::io("Не удалось открыть трек в YouTube Music"))?;
+        }
         window.show().map_err(|_| Error::io("Не удалось показать YouTube Music"))?;
         let _ = window.set_focus();
     } else {
         WebviewWindowBuilder::new(&app, "youtube-player", WebviewUrl::External(url))
             .title("YouTube Music").inner_size(940.0, 680.0).build()
             .map_err(|_| Error::io("Не удалось открыть окно YouTube Music"))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn stop_youtube_player(app: tauri::AppHandle) -> Result<()> {
+    if let Some(window) = app.get_webview_window("youtube-player") {
+        window.navigate(tauri::Url::parse("about:blank").expect("valid URL"))
+            .map_err(|_| Error::io("Не удалось остановить YouTube Music"))?;
+        window.hide().map_err(|_| Error::io("Не удалось скрыть окно YouTube Music"))?;
     }
     Ok(())
 }
@@ -1081,6 +1096,9 @@ pub fn run() {
         .on_window_event(|window, event| {
             #[cfg(desktop)]
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                if let Some(player) = window.app_handle().get_webview_window("youtube-player") {
+                    let _ = player.close();
+                }
                 if let Some(state) = window.try_state::<Arc<AppState>>() {
                     state.discord.set(None);
                 }
@@ -1221,6 +1239,7 @@ pub fn run() {
             discord_presence_sync,
             stream_url,
             open_youtube_player,
+            stop_youtube_player,
             downloads_state,
             quick_player::quick_window,
         ])
@@ -1389,7 +1408,10 @@ async fn audio_source(audio: &AudioResolver, video_id: &str, refresh: bool) -> R
     };
     stream
         .map(String::from)
-        .map_err(|error| Error::player(error.to_string()))
+        .map_err(|error| match error {
+            audio_resolver::ResolveError::PlaybackConfirmation => Error::PlayerConfirmation(error.to_string()),
+            _ => Error::player(error.to_string()),
+        })
 }
 
 // ------------------------------------------------------- local media protocol

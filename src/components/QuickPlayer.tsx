@@ -10,6 +10,7 @@ import { QUICK_STATE, QUICK_VISIBILITY, QUICK_WINDOW, quickRequest, quickWindow,
 import type { MediaItem } from "../types";
 import { TrackCover } from "../ui/cover";
 import { formatTime, localToItem } from "../ui/format";
+import { usePlayerArtwork } from "./usePlayerArtwork";
 import "./quick-player.css";
 
 const blank: QuickState = {
@@ -144,6 +145,7 @@ export default function QuickPlayer() {
   }, [seek]);
 
   const current = state.current;
+  const artwork = usePlayerArtwork(current);
   const activeSearch = search?.key === searchKey ? search : null;
   const progress = Math.max(0, Math.min(state.duration, seek ?? state.progress));
   const volume = state.muted ? 0 : state.volume;
@@ -163,7 +165,8 @@ export default function QuickPlayer() {
     <main
       className="quick-frame"
       data-edge={placement.edge}
-      style={{ "--quick-anchor": `${placement.arrow}%` } as CSSProperties}
+      data-artwork-color={artwork.style?.["--artwork-rgb"] ? "" : undefined}
+      style={{ ...artwork.style, "--quick-anchor": `${placement.arrow}%` } as CSSProperties}
       aria-label="Быстрый плеер BURN"
     >
       <span className="quick-tail" aria-hidden />
@@ -181,7 +184,7 @@ export default function QuickPlayer() {
           </button>
         </div>
 
-        <div className="quick-current">
+        <div className="quick-current" onLoadCapture={artwork.onLoad}>
           {current ? <TrackCover item={current} className="quick-cover" eager /> : <span className="quick-cover quick-cover-empty"><Music2 size={23} /></span>}
           <div className="quick-metadata">
             <strong title={current?.title}>{current?.title ?? "Ничего не играет"}</strong>

@@ -10,6 +10,7 @@ pub enum Error {
     Io(String),
     /// The audio stream could not be resolved.
     Player(String),
+    PlayerConfirmation(String),
 }
 
 impl Error {
@@ -26,7 +27,7 @@ impl Error {
     }
 
     fn needs_player(&self) -> bool {
-        matches!(self, Error::Player(_))
+        matches!(self, Error::Player(_) | Error::PlayerConfirmation(_))
     }
 
     fn needs_auth(&self) -> bool {
@@ -35,7 +36,7 @@ impl Error {
 
     fn message(&self) -> &str {
         match self {
-            Error::Auth(m) | Error::Api(m) | Error::Io(m) | Error::Player(m) => m,
+            Error::Auth(m) | Error::Api(m) | Error::Io(m) | Error::Player(m) | Error::PlayerConfirmation(m) => m,
         }
     }
 }
@@ -80,10 +81,11 @@ impl From<std::io::Error> for Error {
 
 impl Serialize for Error {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        let mut s = serializer.serialize_struct("Error", 3)?;
+        let mut s = serializer.serialize_struct("Error", 4)?;
         s.serialize_field("message", self.message())?;
         s.serialize_field("needsAuth", &self.needs_auth())?;
         s.serialize_field("needsPlayer", &self.needs_player())?;
+        s.serialize_field("playbackConfirmation", &matches!(self, Error::PlayerConfirmation(_)))?;
         s.end()
     }
 }

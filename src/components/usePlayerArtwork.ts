@@ -3,8 +3,9 @@ import type { MediaItem } from "../types";
 import { trackArtwork } from "../ui/artwork";
 
 type ArtworkStyle = CSSProperties & {
-  "--fp-artwork-opacity": number;
-  "--fp-artwork-rgb"?: string;
+  "--artwork-opacity": number;
+  "--artwork-rgb"?: string;
+  "--artwork-image"?: string;
   "--tint-rgb"?: string;
   "--accent"?: string;
 };
@@ -61,13 +62,13 @@ function accessibleAccent(rgb: Rgb) {
   });
 }
 
-export function useFullPlayerArtwork(item: MediaItem) {
-  const artworkKey = useMemo(() => JSON.stringify(trackArtwork(item, true)), [item]);
+export function usePlayerArtwork(item: MediaItem | null, large = false) {
+  const artworkKey = useMemo(() => item && JSON.stringify(trackArtwork(item, large)), [item, large]);
   const [loaded, setLoaded] = useState<{ key: string; style: ArtworkStyle }>();
 
   const onLoad = (event: SyntheticEvent<HTMLDivElement>) => {
     const image = event.target;
-    if (!(image instanceof HTMLImageElement) || !image.naturalWidth) return;
+    if (!artworkKey || !(image instanceof HTMLImageElement) || !image.naturalWidth) return;
     const src = image.currentSrc || image.src;
     if (/^https:\/\/i\d*\.ytimg\.com\/vi(?:_webp)?\/[^/]+\/maxresdefault\./.test(src) && image.naturalWidth <= 120) return;
 
@@ -77,8 +78,9 @@ export function useFullPlayerArtwork(item: MediaItem) {
       setLoaded({
         key: artworkKey,
         style: {
-          "--fp-artwork-opacity": .6,
-          "--fp-artwork-rgb": palette?.join(", "),
+          "--artwork-opacity": .6,
+          "--artwork-rgb": palette?.join(", "),
+          "--artwork-image": palette ? undefined : `url(${JSON.stringify(src)})`,
           "--tint-rgb": accent,
           "--accent": accent && `rgb(${accent})`,
         },

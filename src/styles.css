@@ -1308,7 +1308,8 @@ select {
 
 .ghost-button:disabled { opacity: .48; cursor: default; }
 .tr-title:disabled { color: var(--muted); cursor: default; }
-.official-player-link { color: var(--accent); font-size: 12px; font-weight: 600; text-align: start; }
+.official-player-actions { display: flex; flex-wrap: wrap; column-gap: 12px; }
+.official-player-link { color: var(--accent); font-size: 12px; font-weight: 600; text-align: start; min-height: 22px; }
 .official-player-link:hover { text-decoration: underline; }
 
 /* ------------------------------------------------------------------ player */
